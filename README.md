@@ -1,5 +1,7 @@
 # Folder Audit
 
+[![Tests](https://github.com/mohammadabulebda00/folder-audit/actions/workflows/tests.yml/badge.svg)](https://github.com/mohammadabulebda00/folder-audit/actions/workflows/tests.yml)
+
 Folder Audit scans a directory and lists exact duplicate files before you decide how to organize it. The scan reads local files and reports their relative paths. It skips symlinks, Windows junctions, and files marked as online-only.
 
 ## Download
