@@ -2,6 +2,14 @@
 
 Folder Audit scans a directory and lists exact duplicate files before you decide how to organize it. The scan reads local files and reports their relative paths. It skips symlinks, Windows junctions, and files marked as online-only.
 
+## Download
+
+[Download Folder Audit v0.1.0](https://github.com/mohammadabulebda00/folder-audit/releases/tag/v0.1.0). Extract the ZIP, then follow the desktop or command-line instructions below.
+
+![Folder Audit HTML report showing two duplicate groups and totals by file type](docs/example-report.webp)
+
+Example report generated from a synthetic folder.
+
 ## Run
 
 Requires Python 3.10 or later. The desktop interface uses Tkinter, included with the standard Windows Python installer.
