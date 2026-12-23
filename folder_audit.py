@@ -3,11 +3,12 @@
 import argparse
 from collections import defaultdict
 import hashlib
-import json
 import os
 from pathlib import Path
 import stat
 import sys
+
+from audit_report import json_report, report_path, save_report
 
 
 CHUNK_SIZE = 1024 * 1024
@@ -114,7 +115,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, help="Folder to scan recursively")
     output = parser.add_mutually_exclusive_group()
-    output.add_argument("--report", type=Path, help="Write a new JSON report to this path")
+    output.add_argument("--report", type=Path, help="Save a new HTML (.html) or JSON report")
     output.add_argument("--json", action="store_true", help="Write the JSON report to stdout")
     args = parser.parse_args()
     try:
@@ -122,25 +123,22 @@ def main():
         if not root.is_dir():
             parser.error("folder must be a directory")
         if args.report:
-            report = args.report.resolve()
-            if report.is_relative_to(root):
-                parser.error("choose a report path outside the scanned folder")
-            if report.exists():
-                parser.error("the report already exists; choose a new filename")
+            try:
+                report = report_path(root, args.report)
+            except ValueError as error:
+                parser.error(str(error))
         findings = audit(root)
-        payload = json.dumps(findings, ensure_ascii=False, indent=2) + "\n"
         if args.json:
-            sys.stdout.buffer.write(payload.encode("utf-8"))
+            sys.stdout.buffer.write(json_report(findings).encode("utf-8"))
         else:
             if args.report:
-                with report.open("x", encoding="utf-8") as stream:
-                    stream.write(payload)
+                save_report(root, report, findings)
             print(f"Files: {findings['files']:,}")
             print(f"Bytes: {findings['bytes']:,}")
             print(f"Duplicate groups: {len(findings['duplicate_groups']):,}")
             print(f"Extra bytes in duplicate groups: {findings['duplicate_extra_bytes']:,}")
             print(f"Skipped: {len(findings['skipped']):,}")
-    except OSError as error:
+    except (OSError, ValueError) as error:
         parser.exit(1, f"folder-audit: {error}\n")
 
 

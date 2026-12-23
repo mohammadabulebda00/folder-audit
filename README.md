@@ -4,11 +4,18 @@ Folder Audit scans a directory and lists exact duplicate files before you decide
 
 ## Run
 
-Requires Python 3.10 or later. It uses the standard library.
+Requires Python 3.10 or later. The desktop interface uses Tkinter, included with the standard Windows Python installer.
+
+### Desktop interface
+
+Run `python folder_audit_gui.pyw`, or open the file directly on Windows if Python is associated with it. Select **Choose folder** to scan. Review exact duplicate groups, file types, and skipped items on separate tabs. **Save report** writes an HTML or JSON copy outside the scanned folder.
+
+### Command line
 
 ```sh
 python folder_audit.py "path/to/folder"
 python folder_audit.py "path/to/folder" --report "folder-report.json"
+python folder_audit.py "path/to/folder" --report "folder-report.html"
 python folder_audit.py "path/to/folder" --json
 ```
 
@@ -22,3 +29,5 @@ Run from outside the scanned folder if you use the relative report path above. R
 - `skipped` lists items the program could not read or intentionally did not follow.
 
 It does not rename, move, delete, or upload the files it scans. Keep a report local if the filenames in it are private.
+
+Run the read-only scan and export tests with `python -m unittest`.
