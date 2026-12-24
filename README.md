@@ -4,6 +4,8 @@
 
 Folder Audit scans a directory and lists exact duplicate files before you decide how to organize it. The scan reads local files and reports their relative paths. It skips symlinks, Windows junctions, and files marked as online-only.
 
+![Folder Audit scans a demo Downloads folder: 12 files, 4 duplicate groups, 13.05 MiB in extra copies, then the file types tab](docs/folder-audit.gif)
+
 ## Download
 
 [Download Folder Audit v0.1.0](https://github.com/mohammadabulebda00/folder-audit/releases/tag/v0.1.0). Extract the ZIP, then follow the desktop or command-line instructions below.
