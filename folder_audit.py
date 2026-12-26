@@ -2,6 +2,7 @@
 
 import argparse
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 from pathlib import Path
@@ -11,7 +12,10 @@ import sys
 from audit_report import json_report, report_path, save_report
 
 
+__version__ = "0.2.0"
 CHUNK_SIZE = 1024 * 1024
+SAMPLE_SIZE = 64 * 1024
+THREADS = 8
 WINDOWS_REMOTE_ATTRIBUTES = 0x1000 | 0x40000 | 0x400000
 WINDOWS_JUNCTION_TAG = 0xA0000003
 
@@ -20,13 +24,29 @@ def is_remote_placeholder(info):
     return bool(getattr(info, "st_file_attributes", 0) & WINDOWS_REMOTE_ATTRIBUTES)
 
 
-def fingerprint(path, expected):
+class Cancelled(Exception):
+    """The person pressed Cancel."""
+
+
+def sample(path, size):
+    """A cheap first look: the start and the end of a file. Different samples mean different files."""
+    with path.open("rb") as source:
+        digest = hashlib.sha256(source.read(SAMPLE_SIZE))
+        if size > SAMPLE_SIZE:
+            source.seek(max(SAMPLE_SIZE, size - SAMPLE_SIZE))
+            digest.update(source.read(SAMPLE_SIZE))
+    return digest.hexdigest()
+
+
+def fingerprint(path, expected, cancelled=None):
     with path.open("rb") as source:
         before = os.fstat(source.fileno())
         if (before.st_size, before.st_mtime_ns) != expected:
             raise OSError("file changed after inventory")
         digest = hashlib.sha256()
         for chunk in iter(lambda: source.read(CHUNK_SIZE), b""):
+            if cancelled is not None and cancelled.is_set():
+                raise Cancelled
             digest.update(chunk)
         after = os.fstat(source.fileno())
         if (after.st_size, after.st_mtime_ns) != expected:
@@ -34,7 +54,8 @@ def fingerprint(path, expected):
         return digest.hexdigest()
 
 
-def audit(root):
+def audit(root, progress=None, cancelled=None):
+    """Inventory root. progress(stage, done, total) is called while working; cancelled is a threading.Event."""
     sizes = defaultdict(list)
     extensions = defaultdict(lambda: {"files": 0, "bytes": 0})
     skipped = []
@@ -46,7 +67,14 @@ def audit(root):
     def record(path, reason):
         skipped.append({"path": path.relative_to(root).as_posix(), "reason": reason})
 
+    def step(stage, done, total=0):
+        if cancelled is not None and cancelled.is_set():
+            raise Cancelled
+        if progress is not None:
+            progress(stage, done, total)
+
     while directories:
+        step("listing", file_count)
         directory = directories.pop()
         try:
             with os.scandir(directory) as entries:
@@ -80,25 +108,55 @@ def audit(root):
             else:
                 record(path, "not a regular file")
 
-    duplicates = []
-    for size, candidates in sizes.items():
-        if len(candidates) < 2:
-            continue
-        by_digest = defaultdict(list)
-        for path, modified in candidates:
+    def read_all(stage, items, work):
+        """work(item) for every item, a few at a time. Yields (item, result) for those that could be read."""
+        def safe(item):
+            if cancelled is not None and cancelled.is_set():
+                return None, Cancelled()
             try:
-                digest = fingerprint(path, (size, modified))
+                return work(item), None
+            except (OSError, Cancelled) as error:
+                return None, error
+
+        with ThreadPoolExecutor(max_workers=THREADS) as pool:
+            for number, (item, (result, error)) in enumerate(zip(items, pool.map(safe, items)), 1):
+                step(stage, number, len(items))
+                if error is None:
+                    yield item, result
+                elif isinstance(error, Cancelled):
+                    raise error
+                else:
+                    record(item[1], error.strerror or str(error))
+
+    candidates = []
+    for size, same_size in sizes.items():
+        if len(same_size) < 2:
+            continue
+        seen_files = {}
+        for path, modified in sorted(same_size):
+            try:
+                info = os.stat(path)
             except OSError as error:
                 record(path, error.strerror or str(error))
                 continue
-            by_digest[digest].append(path.relative_to(root).as_posix())
-        for names in by_digest.values():
-            if len(names) > 1:
-                duplicates.append({
-                    "bytes_per_file": size,
-                    "extra_bytes": size * (len(names) - 1),
-                    "paths": sorted(names),
-                })
+            identity = (info.st_dev, info.st_ino)
+            if info.st_ino and identity in seen_files:  # one file with two names takes space only once
+                record(path, "hard link to " + seen_files[identity].relative_to(root).as_posix())
+                continue
+            seen_files[identity] = path
+            candidates.append((size, path, modified))
+
+    by_sample = defaultdict(list)
+    for item, digest in read_all("comparing", candidates, lambda item: sample(item[1], item[0])):
+        by_sample[(item[0], digest)].append(item)
+    likely = [item for group in by_sample.values() if len(group) > 1 for item in group]
+
+    by_digest = defaultdict(list)
+    for item, digest in read_all("verifying", likely,
+                                 lambda item: fingerprint(item[1], (item[0], item[2]), cancelled)):
+        by_digest[(item[0], digest)].append(item[1].relative_to(root).as_posix())
+    duplicates = [{"bytes_per_file": size, "extra_bytes": size * (len(names) - 1), "paths": sorted(names)}
+                  for (size, _), names in by_digest.items() if len(names) > 1]
 
     return {
         "files": file_count,

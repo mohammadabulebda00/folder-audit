@@ -5,6 +5,7 @@ import unittest
 
 from audit_report import save_report
 from folder_audit import audit
+from organize import choose_keeper, move_copies, undo
 
 
 class FolderAuditTests(unittest.TestCase):
@@ -43,6 +44,44 @@ class FolderAuditTests(unittest.TestCase):
         self.assertFalse((self.root / "report.json").exists())
         data = save_report(self.root, self.parent / "audit.json", findings)
         self.assertEqual(json.loads(data.read_text(encoding="utf-8")), findings)
+
+
+class OrganizeTests(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.parent = Path(temporary.name).resolve()
+        self.root = self.parent / "source"
+        (self.root / "deep").mkdir(parents=True)
+        for name in ("a.txt", "deep/a copy.txt", "deep/another.txt"):
+            (self.root / name).write_bytes(b"same content")
+
+    def test_moves_extras_and_puts_them_back(self):
+        [group] = audit(self.root)["duplicate_groups"]
+        keeper = choose_keeper(self.root, group["paths"])
+        self.assertEqual(keeper, "a.txt")
+        others = [p for p in group["paths"] if p != keeper]
+        review = self.parent / "review"
+        self.assertEqual(move_copies(self.root, [(keeper, others)], review), (2, []))
+        self.assertTrue((self.root / "a.txt").exists())
+        self.assertFalse((self.root / "deep/another.txt").exists())
+        self.assertEqual(undo(review), (2, []))
+        self.assertTrue((self.root / "deep/another.txt").exists())
+
+    def test_a_changed_copy_stays_and_the_keeper_is_never_moved(self):
+        (self.root / "deep/another.txt").write_bytes(b"edited since")
+        moved, problems = move_copies(self.root, [("a.txt", ["a.txt", "deep/another.txt"])], self.parent / "review")
+        self.assertEqual((moved, len(problems)), (0, 2))
+        with self.assertRaises(ValueError):
+            move_copies(self.root, [], self.root / "review")
+
+    def test_large_files_that_differ_only_in_the_middle(self):
+        big = bytearray(400_000)
+        (self.root / "big1.bin").write_bytes(big)
+        big[200_000] = 1
+        (self.root / "big2.bin").write_bytes(big)
+        groups = audit(self.root)["duplicate_groups"]
+        self.assertEqual([len(g["paths"]) for g in groups], [3])
 
 
 if __name__ == "__main__":
