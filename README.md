@@ -1,5 +1,7 @@
 # Folder Audit
 
+[Windows x64 · FolderAudit.exe](https://github.com/mohammadabulebda00/folder-audit/releases/latest/download/FolderAudit.exe) · [Release notes](https://github.com/mohammadabulebda00/folder-audit/releases/latest) · [SHA-256](https://github.com/mohammadabulebda00/folder-audit/releases/latest/download/SHA256SUMS.txt)
+
 [![Tests](https://github.com/mohammadabulebda00/folder-audit/actions/workflows/tests.yml/badge.svg)](https://github.com/mohammadabulebda00/folder-audit/actions/workflows/tests.yml)
 
 Folder Audit finds exact duplicate files in a folder, and can move the extra copies to a review folder, with undo. Nothing is ever deleted. The scan only reads your files. It skips symlinks, Windows junctions, and files marked as online-only.
@@ -8,7 +10,7 @@ Folder Audit finds exact duplicate files in a folder, and can move the extra cop
 
 ## Download
 
-**[Download FolderAudit.exe for Windows](https://github.com/mohammadabulebda00/folder-audit/releases/latest)**. One file, no installation, no Python. Windows may show "Windows protected your PC" because the app is new and unsigned: click **More info**, then **Run anyway**.
+**[Download FolderAudit.exe for Windows](https://github.com/mohammadabulebda00/folder-audit/releases/latest)**. One file, no installation, no Python. The EXE is unsigned. Verify its SHA-256 checksum before opening it.
 
 ![Folder Audit HTML report showing two duplicate groups and totals by file type](docs/example-report.webp)
 

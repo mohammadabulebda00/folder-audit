@@ -22,7 +22,16 @@ jobs:
         run: python -m unittest -v
       - name: Build
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name FolderAudit folder_audit_gui.pyw
+          pyinstaller --version-file windows-version.txt --noconfirm --onefile --windowed --name FolderAudit folder_audit_gui.pyw
+      - name: Test the packaged Windows application
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $file = Get-Item dist/FolderAudit.exe
+          if ("v$($file.VersionInfo.ProductVersion)" -ne $env:GITHUB_REF_NAME) { throw "Unexpected product version" }
+          $process = Start-Process -FilePath $file.FullName -ArgumentList '--self-test',$env:GITHUB_REF_NAME -WindowStyle Hidden -PassThru -Wait -WorkingDirectory $env:RUNNER_TEMP
+          if ($process.ExitCode -ne 0) { throw "EXE check failed with exit code $($process.ExitCode)" }
+          Copy-Item RELEASE.md dist/
       - name: Checksum
         shell: pwsh
         run: |
@@ -44,9 +53,29 @@ jobs:
         with:
           name: release
           path: dist
-      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          files: |
-            dist/FolderAudit.exe
-            dist/SHA256SUMS.txt
-          generate_release_notes: true
+      - name: Verify the draft before publishing
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TITLE: "Folder Audit ${{ github.ref_name }} · Verified undo and photo previews"
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" FolderAudit.exe SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$RELEASE_TITLE" --notes-file RELEASE.md
+          mkdir verify
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir verify
+          cmp SHA256SUMS.txt verify/SHA256SUMS.txt
+          (cd verify && sha256sum --check SHA256SUMS.txt)
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+      - name: Verify public downloads
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          base="https://github.com/$GITHUB_REPOSITORY/releases"
+          for path in "download/$GITHUB_REF_NAME" latest/download; do
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$base/$path/FolderAudit.exe" -o public.exe
+            cmp FolderAudit.exe public.exe
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$base/$path/SHA256SUMS.txt" -o public.txt
+            cmp SHA256SUMS.txt public.txt
+          done

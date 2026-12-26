@@ -12,7 +12,7 @@ import sys
 from audit_report import json_report, report_path, save_report
 
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 CHUNK_SIZE = 1024 * 1024
 SAMPLE_SIZE = 64 * 1024
 THREADS = 8

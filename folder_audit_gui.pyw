@@ -588,4 +588,7 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--self-test"]:
+        from release_check import run
+        sys.exit(run(FolderAudit))
     main()
