@@ -4,7 +4,7 @@
 
 Folder Audit finds exact duplicate files in a folder, and can move the extra copies to a review folder, with undo. Nothing is ever deleted. The scan only reads your files. It skips symlinks, Windows junctions, and files marked as online-only.
 
-![Folder Audit scans a demo Downloads folder: 12 files, 4 duplicate groups, 13.05 MiB in extra copies, then the file types tab](docs/folder-audit.gif)
+![Folder Audit scans a demo Downloads folder (12 files, 4 duplicate groups, 13.05 MiB in extra copies), changes which copy stays, then moves the extras to a review folder, leaving no duplicates](docs/folder-audit.gif)
 
 ## Download
 
