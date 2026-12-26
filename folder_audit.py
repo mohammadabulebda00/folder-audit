@@ -54,7 +54,7 @@ def fingerprint(path, expected, cancelled=None):
         return digest.hexdigest()
 
 
-def audit(root, progress=None, cancelled=None):
+def audit(root, progress=None, cancelled=None, images=None):
     """Inventory root. progress(stage, done, total) is called while working; cancelled is a threading.Event."""
     sizes = defaultdict(list)
     extensions = defaultdict(lambda: {"files": 0, "bytes": 0})
@@ -99,6 +99,8 @@ def audit(root, progress=None, cancelled=None):
                 file_count += 1
                 total_bytes += info.st_size
                 extension = path.suffix.casefold() or "(none)"
+                if images is not None and extension in (".jpg", ".jpeg", ".png", ".webp", ".bmp"):
+                    images.append(path)
                 extensions[extension]["files"] += 1
                 extensions[extension]["bytes"] += info.st_size
                 if info.st_size:
@@ -167,6 +169,46 @@ def audit(root, progress=None, cancelled=None):
         "duplicate_extra_bytes": sum(group["extra_bytes"] for group in duplicates),
         "skipped": sorted(skipped, key=lambda item: item["path"]),
     }
+
+
+def similar_images(paths, cancelled):
+    """Read-only suggestions. These never enter the duplicate move plan."""
+    from PIL import Image, ImageOps
+    buckets = defaultdict(list)
+    for path in paths:
+        if cancelled.is_set():
+            raise Cancelled
+        try:
+            info = path.stat(follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode) or is_remote_placeholder(info) or path.resolve() != path:
+                continue
+            with Image.open(path) as image:
+                if image.width * image.height > 40_000_000:
+                    continue
+                image.draft("RGB", (256, 256))
+                thumb = ImageOps.exif_transpose(image)
+                thumb.thumbnail((220, 150))
+                small = thumb.convert("RGB").resize((8, 8))
+                pixels = small.tobytes()
+                average = tuple(v // 32 for v in small.resize((1, 1)).getpixel((0, 0)))
+                bucket = buckets[average]
+                for other, previous in bucket:
+                    if sum(abs(a - b) for a, b in zip(pixels, previous)) <= len(pixels) * 10:
+                        if other.resolve() != other or is_remote_placeholder(other.stat()):
+                            continue
+                        with Image.open(other) as prior:
+                            if prior.width * prior.height > 40_000_000:
+                                continue
+                            prior.draft("RGB", (256, 256))
+                            preview = ImageOps.exif_transpose(prior)
+                            preview.thumbnail((220, 150))
+                            yield other, preview, path, thumb
+                        break
+                else:
+                    if len(bucket) < 12:
+                        bucket.append((path, pixels))
+        except (OSError, ValueError, Image.DecompressionBombError):
+            continue
 
 
 def main():

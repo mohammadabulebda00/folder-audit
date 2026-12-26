@@ -30,6 +30,16 @@ class FolderAuditTests(unittest.TestCase):
                  for path in self.root.rglob("*") if path.is_file()}
         self.assertEqual(after, self.files)
 
+    def test_visual_suggestions_are_not_duplicates(self):
+        from PIL import Image
+        from threading import Event
+        from folder_audit import similar_images
+        for size in (50, 100):
+            Image.new("RGB", (size, size), "red").save(self.root / f"{size}.png")
+        paths = []
+        self.assertEqual(len(audit(self.root, images=paths)["duplicate_groups"]), 1)
+        self.assertEqual(len(list(similar_images(paths, Event()))), 1)
+
     def test_exports_escaped_html_and_protects_existing_or_source_files(self):
         findings = audit(self.root)
         report = self.parent / "audit.html"
@@ -65,7 +75,7 @@ class OrganizeTests(unittest.TestCase):
         self.assertEqual(move_copies(self.root, [(keeper, others)], review), (2, []))
         self.assertTrue((self.root / "a.txt").exists())
         self.assertFalse((self.root / "deep/another.txt").exists())
-        self.assertEqual(undo(review), (2, []))
+        self.assertEqual(undo(review, self.root), (2, []))
         self.assertTrue((self.root / "deep/another.txt").exists())
 
     def test_a_changed_copy_stays_and_the_keeper_is_never_moved(self):
@@ -74,6 +84,23 @@ class OrganizeTests(unittest.TestCase):
         self.assertEqual((moved, len(problems)), (0, 2))
         with self.assertRaises(ValueError):
             move_copies(self.root, [], self.root / "review")
+
+    def test_untrusted_review(self):
+        from organize import LOG_NAME
+        review = self.parent / "review"
+        name = "deep/another.txt"
+        move_copies(self.root, [("a.txt", [name])], review)
+        with self.assertRaises(ValueError):
+            undo(review, self.root / "deep")
+        target = review / "files" / name
+        target.write_bytes(b"changed")
+        self.assertTrue(undo(review, self.root)[1])
+        target.unlink()
+        self.assertTrue(undo(review, self.root)[1])
+        with (review / LOG_NAME).open("a") as stream:
+            stream.write(json.dumps(dict(name="../outside", state="moved", digest="")) + "\n")
+        with self.assertRaises(ValueError):
+            undo(review, self.root)
 
     def test_large_files_that_differ_only_in_the_middle(self):
         big = bytearray(400_000)

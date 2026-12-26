@@ -12,8 +12,8 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from audit_report import format_size, save_report
-from folder_audit import Cancelled, __version__, audit
-from organize import LOG_NAME, choose_keeper, move_copies, review_folder, undo
+from folder_audit import Cancelled, __version__, audit, similar_images
+from organize import LOG_NAME, LEGACY_LOG, preview, choose_keeper, move_copies, review_folder, undo
 
 
 BACKGROUND = "#edf2ed"
@@ -200,6 +200,8 @@ class FolderAudit:
         self.move.pack(side=start)
         self.undo = ttk.Button(actions, text=self.t("undo_button"), command=self.undo_move)
         self.undo.pack(side=end)
+        self.similar = ttk.Button(actions, text="صور متشابهة" if rtl else "Similar photos", command=self.photos)
+        self.similar.pack(side=end, padx=6)
         ttk.Label(actions, text=self.t("preview"), style="Note.TLabel").pack(side=start, padx=10)
 
         self.groups = self.table(copies, (("path", 520), ("role", 130), ("file_size", 110)), nested=True)
@@ -268,6 +270,7 @@ class FolderAudit:
         self.choose.configure(state="disabled" if busy else "normal")
         ready = "normal" if self.findings is not None and not busy else "disabled"
         self.save.configure(state=ready)
+        self.similar.configure(state=ready)
         self.move.configure(state=ready if self.keepers else "disabled")
         self.undo.configure(state="disabled" if busy else "normal")
         if busy:
@@ -301,7 +304,8 @@ class FolderAudit:
                     last[0] = time.monotonic()
                     self.queue.put(("progress", (stage, done, total)))
 
-            findings = audit(root, report, self.cancelled)
+            self.images = []
+            findings = audit(root, report, self.cancelled, self.images)
             return root, findings
 
         self.run(work, self.scanned)
@@ -438,6 +442,44 @@ class FolderAudit:
         return [(self.keepers[i], [p for p in g["paths"] if p != self.keepers[i]])
                 for i, g in self.shown_groups() if not chosen or i in chosen], chosen
 
+    def photos(self):
+        from itertools import islice
+        arabic = self.language == "ar"
+        title = "معاينة فقط · حتى 50 زوجًا" if arabic else "Preview only · up to 50 pairs"
+        self.cancelled.clear()
+        self.set_busy(True)
+
+        def done(pairs, error):
+            self.set_busy(False)
+            if isinstance(error, Cancelled):
+                return
+            if error or not pairs:
+                messagebox.showinfo(title, str(error) if error else ("لا توجد اقتراحات" if arabic else "No matches"),
+                                    parent=self.window)
+                return
+            from PIL import ImageTk
+            win = tk.Toplevel(self.window)
+            win.title(title)
+            labels = [ttk.Label(win, compound="top", wraplength=230) for _ in range(2)]
+            for i, label in enumerate(labels):
+                label.grid(row=0, column=i, padx=10, pady=10)
+
+            def show(n):
+                a, left, b, right = pairs[n]
+                for label, path, image in zip(labels, (a, b), (left, right)):
+                    label.photo = ImageTk.PhotoImage(image)
+                    label.configure(text=str(path.relative_to(self.folder)), image=label.photo)
+                next_pair.configure(text=f"{n + 1} / {len(pairs)}  →",
+                                    command=lambda: show((n + 1) % len(pairs)))
+
+            next_pair = ttk.Button(win)
+            next_pair.grid(row=1, columnspan=2, pady=8)
+            win.transient(self.window)
+            win.grab_set()
+            show(0)
+
+        self.run(lambda: list(islice(similar_images(self.images, self.cancelled), 50)), done)
+
     def move_extras(self):
         groups, chosen = self.plan()
         count = sum(len(extras) for _, extras in groups)
@@ -481,14 +523,34 @@ class FolderAudit:
                                          initialdir=str(self.last_review or (self.folder.parent if self.folder else "")))
         if not chosen:
             return
-        if not (Path(chosen) / LOG_NAME).is_file():
+        if not any((Path(chosen) / name).is_file() for name in (LOG_NAME, LEGACY_LOG)):
             messagebox.showerror("Folder Audit", self.t("no_log"), parent=self.window)
             return
         try:
-            restored, problems = undo(chosen)
+            arabic = self.language == "ar"
+            original = filedialog.askdirectory(parent=self.window, mustexist=True,
+                title="اختر المجلد الأصلي" if arabic else "Select the original folder",
+                initialdir=str(self.folder or Path(chosen).parent))
+            if not original:
+                return
+            names = list(preview(chosen, original))
+            label = "استعادة الملفات" if arabic else "Restore files"
+            summary = f"{label} ({len(names)})\n{original}\n\n" + "\n".join(names[:12])
+            if not names or not messagebox.askyesno("Folder Audit", summary, parent=self.window):
+                return
+            self.set_busy(True)
+            self.cancel.pack_forget()
+            self.run(lambda: undo(chosen, original), self.restored)
         except (OSError, ValueError, KeyError) as error:
             messagebox.showerror("Folder Audit", str(error), parent=self.window)
             return
+
+    def restored(self, result, error):
+        self.set_busy(False)
+        if error is not None:
+            messagebox.showerror("Folder Audit", str(error), parent=self.window)
+            return
+        restored, problems = result
         message = self.t("restored", count=restored)
         if problems:
             message += "\n\n" + "\n".join(f"{name}: {why}" for name, why in problems[:12])

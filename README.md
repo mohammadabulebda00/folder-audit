@@ -50,3 +50,11 @@ Run from outside the scanned folder if you use the relative report path above. R
 Scanning never changes anything, and the app never deletes or uploads files. It moves files only when you press the move button and confirm. Keep a report local if the filenames in it are private.
 
 Run the read-only scan and export tests with `python -m unittest`.
+
+### Review and recovery
+
+For the Similar photos preview install Pillow with `python -m pip install Pillow`.
+The preview suggests up to 50 pairs based on a small color grid. It cannot mark files for moving.
+Use a new, empty review directory. Files go inside its files/ subdirectory. Keep the JSONL journal.
+Undo asks for the original folder, verifies each fingerprint and skips conflicts. Missing or changed
+files remain pending for review. Old JSON logs lack fingerprints, so restore those copies manually.
